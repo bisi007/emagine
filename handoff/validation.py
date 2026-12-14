@@ -5,7 +5,7 @@ Specs: specs/handoff-create.md (REQ-HANDOFF-CREATE-2).
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 SEVERITIES = ("info", "warning", "critical")
@@ -144,6 +144,37 @@ def validate_list_query(params: dict[str, list[str]]) -> dict[str, Any]:
         "severity": severity,
         "limit": limit,
     }
+
+
+BRIEFING_FORMATS = ("markdown", "json")
+DEFAULT_BRIEFING_HOURS = 24
+
+
+def validate_briefing_query(params: dict[str, list[str]]) -> dict[str, Any]:
+    """Validate ``GET /briefing`` parameters (specs/handoff-export.md).
+
+    Returns aware UTC ``since`` / ``until`` datetimes (defaults applied) and the
+    chosen ``format``. Raises ``ValidationError`` listing every problem.
+    """
+    problems: list[dict[str, str]] = []
+    since, until = validate_window(params, problems)
+
+    fmt = _single(params, "format", problems)
+    if fmt is None:
+        fmt = "markdown"
+    elif fmt not in BRIEFING_FORMATS:
+        problems.append(issue("format", "must be one of: " + ", ".join(BRIEFING_FORMATS)))
+
+    if not problems:
+        until = until or now_utc()
+        since = since or until - timedelta(hours=DEFAULT_BRIEFING_HOURS)
+        if since > until:
+            problems.append(issue("since", "must not be later than until"))
+
+    if problems:
+        raise ValidationError(problems)
+
+    return {"since": since, "until": until, "format": fmt}
 
 
 def validate_create(payload: Any) -> dict[str, str]:

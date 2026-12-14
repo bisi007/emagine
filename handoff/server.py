@@ -8,10 +8,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
+from .briefing import build_briefing, render_markdown
 from .store import HandoffStore
 from .validation import (
     InvalidBody,
     ValidationError,
+    format_instant,
+    validate_briefing_query,
     validate_create,
     validate_list_query,
 )
@@ -99,6 +102,31 @@ def make_handler(store: HandoffStore) -> type[BaseHTTPRequestHandler]:
             items = store.find(**clean)
             self._send_json(200, {"items": items, "limit": clean["limit"]})
 
+        def _briefing(self, query: str) -> None:
+            params = parse_qs(query, keep_blank_values=True)
+            try:
+                clean = validate_briefing_query(params)
+            except ValidationError as error:
+                self._send_json(
+                    400, {"error": "validation_failed", "details": error.details}
+                )
+                return
+            entries = store.find(
+                since=format_instant(clean["since"]),
+                until=format_instant(clean["until"]),
+                limit=-1,
+                oldest_first=True,
+            )
+            briefing = build_briefing(entries, clean["since"], clean["until"])
+            if clean["format"] == "json":
+                self._send_json(200, briefing)
+            else:
+                self._send(
+                    200,
+                    render_markdown(briefing).encode("utf-8"),
+                    "text/markdown; charset=utf-8",
+                )
+
         def _health(self, _query: str) -> None:
             self._send_json(200, {"status": "ok"})
 
@@ -108,7 +136,11 @@ def make_handler(store: HandoffStore) -> type[BaseHTTPRequestHandler]:
         # -- verbs ---------------------------------------------------------
         def do_GET(self) -> None:  # noqa: N802
             self._dispatch(
-                {"/health": self._health, "/handoffs": self._list_handoffs}
+                {
+                    "/health": self._health,
+                    "/handoffs": self._list_handoffs,
+                    "/briefing": self._briefing,
+                }
             )
 
         def do_POST(self) -> None:  # noqa: N802

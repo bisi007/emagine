@@ -20,5 +20,5 @@ declared values above.
 | --- | --- | --- | --- | --- | --- | --- |
 | specs/handoff-create.md | AC-HANDOFF-CREATE-1,AC-HANDOFF-CREATE-2,AC-HANDOFF-CREATE-3 | M | 2 | task-942074e27e91 | none assigned | registered (Spec trailers only) |
 | specs/handoff-list.md | AC-HANDOFF-LIST-1,AC-HANDOFF-LIST-2,AC-HANDOFF-LIST-3 | M | 2 | task-0806c8349101 | none assigned | registered (Spec trailers only) |
-| specs/handoff-export.md | AC-HANDOFF-EXPORT-1,AC-HANDOFF-EXPORT-2 | S | 3 | | | pending |
+| specs/handoff-export.md | AC-HANDOFF-EXPORT-1,AC-HANDOFF-EXPORT-2 | S | 3 | task-3f3577060bb4 | none assigned | registered (Spec trailers only) |
 | specs/handoff-ui.md | AC-HANDOFF-UI-1,AC-HANDOFF-UI-2 | L | 2 | | | pending |
