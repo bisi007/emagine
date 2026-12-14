@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Shift Handoff Log</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main>
+    <h1>Shift Handoff Log</h1>
+    <p class="lead">Leave a note for the next shift, and see what the last shift left for you.</p>
+
+    <section aria-labelledby="create-heading">
+      <h2 id="create-heading">New handoff</h2>
+      <form id="handoff-form" novalidate>
+        <label>Author
+          <input id="author" name="author" type="text" maxlength="100" autocomplete="off" required>
+        </label>
+        <label>Severity
+          <select id="severity" name="severity" required>
+            <option value="info">info</option>
+            <option value="warning">warning</option>
+            <option value="critical">critical</option>
+          </select>
+        </label>
+        <label>Summary <span class="hint" id="summary-count">0 / 500</span>
+          <textarea id="summary" name="summary" rows="4" maxlength="500" required></textarea>
+        </label>
+        <div class="actions">
+          <button type="submit" id="submit-button">Save handoff</button>
+          <span id="form-status" role="status" aria-live="polite"></span>
+        </div>
+        <ul id="form-errors" class="errors" role="alert"></ul>
+      </form>
+    </section>
+
+    <section aria-labelledby="recent-heading">
+      <div class="row">
+        <h2 id="recent-heading">Recent handoffs</h2>
+        <button type="button" id="refresh-button" class="secondary">Refresh</button>
+      </div>
+      <p id="list-status" role="status" aria-live="polite"></p>
+      <table id="handoff-table">
+        <thead>
+          <tr><th>Time (UTC)</th><th>Severity</th><th>Author</th><th>Summary</th></tr>
+        </thead>
+        <tbody id="handoff-rows"></tbody>
+      </table>
+    </section>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>

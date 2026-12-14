@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
@@ -21,6 +22,12 @@ from .validation import (
 
 LOGGER = logging.getLogger("handoff")
 MAX_BODY_BYTES = 64 * 1024
+STATIC_DIR = Path(__file__).parent / "static"
+# The UI only needs same-origin script, style, and fetch calls.
+CSP = (
+    "default-src 'none'; script-src 'self'; style-src 'self'; "
+    "connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+)
 
 
 class _BadRequest(Exception):
@@ -35,11 +42,20 @@ def make_handler(store: HandoffStore) -> type[BaseHTTPRequestHandler]:
         server_version = "HandoffLog/1.0"
 
         # -- helpers -------------------------------------------------------
-        def _send(self, status: int, body: bytes, content_type: str) -> None:
+        def _send(
+            self,
+            status: int,
+            body: bytes,
+            content_type: str,
+            extra_headers: dict[str, str] | None = None,
+        ) -> None:
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            for name, value in (extra_headers or {}).items():
+                self.send_header(name, value)
             self.end_headers()
             self.wfile.write(body)
 
@@ -127,6 +143,14 @@ def make_handler(store: HandoffStore) -> type[BaseHTTPRequestHandler]:
                     "text/markdown; charset=utf-8",
                 )
 
+        def _asset(self, filename: str, content_type: str):
+            def serve(_query: str) -> None:
+                body = (STATIC_DIR / filename).read_bytes()
+                headers = {"Content-Security-Policy": CSP} if filename == "index.html" else None
+                self._send(200, body, content_type, headers)
+
+            return serve
+
         def _health(self, _query: str) -> None:
             self._send_json(200, {"status": "ok"})
 
@@ -137,6 +161,9 @@ def make_handler(store: HandoffStore) -> type[BaseHTTPRequestHandler]:
         def do_GET(self) -> None:  # noqa: N802
             self._dispatch(
                 {
+                    "/": self._asset("index.html", "text/html; charset=utf-8"),
+                    "/app.js": self._asset("app.js", "text/javascript; charset=utf-8"),
+                    "/style.css": self._asset("style.css", "text/css; charset=utf-8"),
                     "/health": self._health,
                     "/handoffs": self._list_handoffs,
                     "/briefing": self._briefing,
