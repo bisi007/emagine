@@ -77,6 +77,75 @@ def _required_text(payload: dict[str, Any], field: str, max_length: int, problem
     return text
 
 
+DEFAULT_LIMIT = 50
+MAX_LIMIT = 200
+
+
+def _single(params: dict[str, list[str]], name: str, problems: list) -> str | None:
+    """Return the only value of a query parameter, or None if absent."""
+    values = params.get(name)
+    if not values:
+        return None
+    if len(values) > 1:
+        problems.append(issue(name, "must be given only once"))
+        return None
+    return values[0]
+
+
+def validate_window(
+    params: dict[str, list[str]], problems: list
+) -> tuple[datetime | None, datetime | None]:
+    """Validate the shared ``since`` / ``until`` time window parameters."""
+    bounds: dict[str, datetime | None] = {"since": None, "until": None}
+    for name in bounds:
+        raw = _single(params, name, problems)
+        if raw is None:
+            continue
+        try:
+            bounds[name] = parse_instant(raw)
+        except ValueError as error:
+            problems.append(issue(name, str(error)))
+    since, until = bounds["since"], bounds["until"]
+    if since is not None and until is not None and since > until:
+        problems.append(issue("since", "must not be later than until"))
+    return since, until
+
+
+def validate_list_query(params: dict[str, list[str]]) -> dict[str, Any]:
+    """Validate ``GET /handoffs`` query parameters (specs/handoff-list.md).
+
+    ``params`` is the mapping produced by ``urllib.parse.parse_qs`` with
+    ``keep_blank_values=True``. Raises ``ValidationError`` listing every problem.
+    """
+    problems: list[dict[str, str]] = []
+    since, until = validate_window(params, problems)
+
+    severity = _single(params, "severity", problems)
+    if severity is not None and severity not in SEVERITIES:
+        problems.append(issue("severity", "must be one of: " + ", ".join(SEVERITIES)))
+        severity = None
+
+    limit = DEFAULT_LIMIT
+    raw_limit = _single(params, "limit", problems)
+    if raw_limit is not None:
+        if not raw_limit.isascii() or not raw_limit.isdigit() or not (
+            1 <= int(raw_limit) <= MAX_LIMIT
+        ):
+            problems.append(issue("limit", f"must be an integer from 1 to {MAX_LIMIT}"))
+        else:
+            limit = int(raw_limit)
+
+    if problems:
+        raise ValidationError(problems)
+
+    return {
+        "since": format_instant(since) if since else None,
+        "until": format_instant(until) if until else None,
+        "severity": severity,
+        "limit": limit,
+    }
+
+
 def validate_create(payload: Any) -> dict[str, str]:
     """Validate a create payload and return clean values ready for storage.
 
