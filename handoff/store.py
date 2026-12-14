@@ -64,6 +64,42 @@ class HandoffStore:
                 ).fetchone()
         return _row_to_entry(row)
 
+    def find(
+        self,
+        *,
+        since: str | None = None,
+        until: str | None = None,
+        severity: str | None = None,
+        limit: int = 50,
+        oldest_first: bool = False,
+    ) -> list[dict[str, Any]]:
+        """Return entries in the inclusive [since, until] window.
+
+        Newest first by default (timestamp, then id); ``oldest_first`` reverses
+        the order. ``limit`` is always applied.
+        """
+        clauses: list[str] = []
+        args: list[Any] = []
+        if since is not None:
+            clauses.append("timestamp >= ?")
+            args.append(since)
+        if until is not None:
+            clauses.append("timestamp <= ?")
+            args.append(until)
+        if severity is not None:
+            clauses.append("severity = ?")
+            args.append(severity)
+        where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+        direction = "ASC" if oldest_first else "DESC"
+        sql = (
+            f"SELECT * FROM handoffs {where} "
+            f"ORDER BY timestamp {direction}, id {direction} LIMIT ?"
+        )
+        args.append(limit)
+        with closing(self._connect()) as connection:
+            rows = connection.execute(sql, args).fetchall()
+        return [_row_to_entry(row) for row in rows]
+
     def count(self) -> int:
         with closing(self._connect()) as connection:
             return connection.execute("SELECT COUNT(*) FROM handoffs").fetchone()[0]

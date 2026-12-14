@@ -6,10 +6,15 @@ import json
 import logging
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from .store import HandoffStore
-from .validation import InvalidBody, ValidationError, validate_create
+from .validation import (
+    InvalidBody,
+    ValidationError,
+    validate_create,
+    validate_list_query,
+)
 
 LOGGER = logging.getLogger("handoff")
 MAX_BODY_BYTES = 64 * 1024
@@ -82,6 +87,18 @@ def make_handler(store: HandoffStore) -> type[BaseHTTPRequestHandler]:
                 return
             self._send_json(201, store.create(clean))
 
+        def _list_handoffs(self, query: str) -> None:
+            params = parse_qs(query, keep_blank_values=True)
+            try:
+                clean = validate_list_query(params)
+            except ValidationError as error:
+                self._send_json(
+                    400, {"error": "validation_failed", "details": error.details}
+                )
+                return
+            items = store.find(**clean)
+            self._send_json(200, {"items": items, "limit": clean["limit"]})
+
         def _health(self, _query: str) -> None:
             self._send_json(200, {"status": "ok"})
 
@@ -90,7 +107,9 @@ def make_handler(store: HandoffStore) -> type[BaseHTTPRequestHandler]:
 
         # -- verbs ---------------------------------------------------------
         def do_GET(self) -> None:  # noqa: N802
-            self._dispatch({"/health": self._health})
+            self._dispatch(
+                {"/health": self._health, "/handoffs": self._list_handoffs}
+            )
 
         def do_POST(self) -> None:  # noqa: N802
             if urlsplit(self.path).path == "/handoffs":
