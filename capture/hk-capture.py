@@ -966,7 +966,8 @@ def _now() -> str:
 
 
 def _now_compact() -> str:
-    return datetime.now(UTC).strftime("%Y%m%dT%H%M%S")
+    # Lowercase: the server requires idempotency keys to match ^[a-z][a-z0-9_.:-]*$
+    return datetime.now(UTC).strftime("%Y%m%dt%H%M%S")
 
 
 def _git_output(args: list[str]) -> str:
