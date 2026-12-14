@@ -1,0 +1,121 @@
+"""HTTP API for the Shift Handoff Log (standard library only)."""
+
+from __future__ import annotations
+
+import json
+import logging
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
+from urllib.parse import urlsplit
+
+from .store import HandoffStore
+from .validation import InvalidBody, ValidationError, validate_create
+
+LOGGER = logging.getLogger("handoff")
+MAX_BODY_BYTES = 64 * 1024
+
+
+class _BadRequest(Exception):
+    def __init__(self, status: int, body: dict[str, Any]):
+        super().__init__(body.get("error", "bad request"))
+        self.status = status
+        self.body = body
+
+
+def make_handler(store: HandoffStore) -> type[BaseHTTPRequestHandler]:
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "HandoffLog/1.0"
+
+        # -- helpers -------------------------------------------------------
+        def _send(self, status: int, body: bytes, content_type: str) -> None:
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _send_json(self, status: int, payload: Any) -> None:
+            body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+            self._send(status, body, "application/json; charset=utf-8")
+
+        def _read_json_body(self) -> Any:
+            try:
+                length = int(self.headers.get("Content-Length", ""))
+            except ValueError:
+                raise _BadRequest(400, {"error": "invalid_json"}) from None
+            if length < 0:
+                raise _BadRequest(400, {"error": "invalid_json"})
+            if length > MAX_BODY_BYTES:
+                raise _BadRequest(413, {"error": "body_too_large"})
+            raw = self.rfile.read(length)
+            try:
+                return json.loads(raw.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                raise _BadRequest(400, {"error": "invalid_json"}) from None
+
+        def _dispatch(self, routes: dict[str, Any]) -> None:
+            path = urlsplit(self.path).path
+            try:
+                handler = routes.get(path)
+                if handler is None:
+                    self._send_json(404, {"error": "not_found"})
+                    return
+                handler(urlsplit(self.path).query)
+            except _BadRequest as error:
+                self._send_json(error.status, error.body)
+            except Exception:  # noqa: BLE001 - never leak internals to clients
+                LOGGER.exception("unhandled error for %s %s", self.command, self.path)
+                self._send_json(500, {"error": "internal_error"})
+
+        # -- routes --------------------------------------------------------
+        def _create_handoff(self, _query: str) -> None:
+            try:
+                clean = validate_create(self._read_json_body())
+            except InvalidBody:
+                self._send_json(400, {"error": "invalid_json"})
+                return
+            except ValidationError as error:
+                self._send_json(
+                    400, {"error": "validation_failed", "details": error.details}
+                )
+                return
+            self._send_json(201, store.create(clean))
+
+        def _health(self, _query: str) -> None:
+            self._send_json(200, {"status": "ok"})
+
+        def _method_not_allowed(self) -> None:
+            self._send_json(405, {"error": "method_not_allowed"})
+
+        # -- verbs ---------------------------------------------------------
+        def do_GET(self) -> None:  # noqa: N802
+            self._dispatch({"/health": self._health})
+
+        def do_POST(self) -> None:  # noqa: N802
+            if urlsplit(self.path).path == "/handoffs":
+                self._dispatch({"/handoffs": self._create_handoff})
+            else:
+                self._dispatch({})
+
+        def do_PUT(self) -> None:  # noqa: N802
+            self._method_not_allowed()
+
+        def do_DELETE(self) -> None:  # noqa: N802
+            self._method_not_allowed()
+
+        def do_PATCH(self) -> None:  # noqa: N802
+            self._method_not_allowed()
+
+        def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+            LOGGER.info("%s - %s", self.address_string(), format % args)
+
+    return Handler
+
+
+def create_server(db_path: str, host: str = "127.0.0.1", port: int = 8080):
+    """Build (but do not start) the HTTP server. ``port=0`` picks a free port."""
+    store = HandoffStore(db_path)
+    httpd = ThreadingHTTPServer((host, port), make_handler(store))
+    httpd.store = store  # type: ignore[attr-defined]
+    return httpd
