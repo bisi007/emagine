@@ -76,7 +76,7 @@ class HandoffStore:
         """Return entries in the inclusive [since, until] window.
 
         Newest first by default (timestamp, then id); ``oldest_first`` reverses
-        the order. ``limit`` is always applied.
+        the order. ``limit`` is always applied; pass ``-1`` for no limit.
         """
         clauses: list[str] = []
         args: list[Any] = []
