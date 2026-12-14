@@ -1,0 +1,17 @@
+# Secrets: the MCP config holds the event bearer token. Never commit it.
+.cursor/mcp.json
+.env
+.env.*
+!.env.otel.example
+
+# Local capture state
+.hk-capture/
+
+# Runtime data
+*.db
+*.db-journal
+
+# Python
+__pycache__/
+*.pyc
+.venv/
